@@ -1,0 +1,67 @@
+diff --git a/app/src/main/java/com/weenas/castbay/service/HlsPlayer.kt b/app/src/main/java/com/weenas/castbay/service/HlsPlayer.kt
+index 270c1a8..0857ce3 100644
+--- a/app/src/main/java/com/weenas/castbay/service/HlsPlayer.kt
++++ b/app/src/main/java/com/weenas/castbay/service/HlsPlayer.kt
+@@ -208,6 +208,15 @@ class HlsPlayer(
+             ))
+             .setLoadControl(
+                 DefaultLoadControl.Builder()
++                    // Slow HLS hosts (DoodStream, StreamTape and similar) send segments unevenly.
++                    // Keep more video ahead, and after a stall wait for a real cushion before
++                    // resuming, so it does not stop again a few seconds later.
++                    .setBufferDurationsMs(
++                        BUFFER_MIN_MS,
++                        BUFFER_MAX_MS,
++                        BUFFER_FOR_PLAYBACK_MS,
++                        BUFFER_AFTER_REBUFFER_MS
++                    )
+                     .setTargetBufferBytes(bufferBudgetBytes(Runtime.getRuntime().maxMemory()))
+                     .build()
+             )
+@@ -225,6 +234,15 @@ class HlsPlayer(
+         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+             .setPreferredAudioLanguage(if (airPlay) java.util.Locale.getDefault().toLanguageTag() else null)
+             .setIgnoredTextSelectionFlags(if (airPlay) C.SELECTION_FLAG_DEFAULT else 0)
++            .apply {
++                // Adaptive streams (HLS/DASH): cap the picture at 720p and 2.5 Mbit/s, so the
++                // small buffer lasts longer on a slow host. A plain MP4 has one track and is
++                // left alone.
++                if (adaptiveMimeType(mimeType) != null || isAdaptiveUrl(url)) {
++                    setMaxVideoSize(MAX_VIDEO_WIDTH, MAX_VIDEO_HEIGHT)
++                    setMaxVideoBitrate(MAX_VIDEO_BITRATE)
++                }
++            }
+             .build()
+         // Usually the core's local .m3u8 (HLS), but senders may also pass a plain http(s)
+         // media URL, so let ExoPlayer infer the format from the URL, or from the sender's MIME
+@@ -431,6 +449,17 @@ class HlsPlayer(
+          */
+         const val QUALITY_INCREASE_AFTER_MS = 5_000
+         const val PROGRESS_INTERVAL_MS = 250L
++        /** Load ahead up to [BUFFER_MAX_MS] (Media3's default is 50 s). */
++        const val BUFFER_MIN_MS = 30_000
++        const val BUFFER_MAX_MS = 120_000
++        /** Buffered before playback starts. */
++        const val BUFFER_FOR_PLAYBACK_MS = 3_000
++        /** After a stall (Media3's default is 5 s): wait for this much before resuming. */
++        const val BUFFER_AFTER_REBUFFER_MS = 20_000
++        /** Highest picture selected from an adaptive stream. */
++        const val MAX_VIDEO_WIDTH = 1280
++        const val MAX_VIDEO_HEIGHT = 720
++        const val MAX_VIDEO_BITRATE = 2_500_000
+     }
+ }
+ 
+@@ -444,6 +473,12 @@ class HlsPlayer(
+ internal fun bufferBudgetBytes(maxHeapBytes: Long): Int =
+     if (maxHeapBytes >= 128L shl 20) C.LENGTH_UNSET else (maxHeapBytes / 4).coerceAtLeast(8L shl 20).toInt()
+ 
++/** True for a URL that points at an HLS playlist (.m3u8) or a DASH manifest (.mpd). */
++internal fun isAdaptiveUrl(url: String): Boolean {
++    val path = url.substringBefore('#').substringBefore('?').lowercase()
++    return path.endsWith(".m3u8") || path.endsWith(".mpd")
++}
++
+ /** Media3's MIME type for an HLS or DASH [mimeType] (any case); null otherwise, to infer the format from the URL. */
+ internal fun adaptiveMimeType(mimeType: String?): String? = when (mimeType?.trim()?.lowercase()) {
+     "application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl" -> MimeTypes.APPLICATION_M3U8
