@@ -3,7 +3,7 @@ index 270c1a8..0857ce3 100644
 --- a/app/src/main/java/com/weenas/castbay/service/HlsPlayer.kt
 +++ b/app/src/main/java/com/weenas/castbay/service/HlsPlayer.kt
 @@ -208,6 +208,15 @@ class HlsPlayer(
-             ))
+             )))
              .setLoadControl(
                  DefaultLoadControl.Builder()
 +                    // Slow HLS hosts (DoodStream, StreamTape and similar) send segments unevenly.
